@@ -1,0 +1,372 @@
+EKS Storage
+
+https://github.com/stacksimplify/aws-eks-kubernetes-masterclass
+
+CSI means container Storage Interface.
+
+these Drivers not support in Fargate (serverless)
+
+1. In-Tree EBS Provisioner : Legacy, and will be deprecated soon
+2. EBS CSI Driver:
+3. EFS CSI Driver:
+4. FSx for Luster CSI: 
+
+-> Allows EKS cluster to manage lifecycle  of EBS Volumes for persistent storage, EFS File systems & for Luster File systems.
+
+-> EBS & EFS supported for k8s 1.14 & later
+-> Luster Supported for k8s 1.16 & later
+
+EBS CSI Driver
+
+-> EBS Storage is Elastic Block level storage. persistent volume.
+-> Dynamically change the configuration of volume attached.
+-> EBS is well suited for DataBase-style application for random read and writes and Throughput-intensive application  for long continuous reads and writes.
+
+# Install EBS CSI Driver on EKS cluster 
+1. Create IAM policy for EBS
+2. Associate IAM policy to Worker Node IAM role
+3. Install EBS CSI Driver
+
+1. Create IAM Policy 
+
+AWS > Services > IAM > Create policy > jason
+
+{
+  "Version": "2012-10-17"
+  "Statement": [
+     {
+       "Effect": "Allow"
+       "Actiona": [
+         "ec2:AttachVolume",
+         "ec2:CreateSnapshot",
+         "ec2:CreateTags",
+         "ec2:CreateVolume",
+         "ec2:DeleteSnapshot",
+         "ec2:DeleteTags",
+         "ec2:DeleteVolume",
+         "ec2:DescribeInstances",
+         "ec2:DescribeSnapshots",
+         "ec2:DescribeTags",
+         "ec2:DescribeVolums",
+         "ec2:DetachVolume"
+       ],
+       "Resource": "*"
+     }
+   ]
+}
+
+visual editor to validate json > review policy > name of the policy (Amazon_EBS_CSI_Driver) > Create policy 
+
+2.  Associate IAM policy to Worker Node IAM role
+
+# Get Worker node IAM Role ARN
+
+$kubectl -n kube-system describe configmap aws-auth
+
+o/P : relearn: arn:aws:iam::12345667:role/eksctl-eksdemo01.....
+
+copy eksctl-eksdemo01.....   # this is we will associate policy 
+
+
+Go to services > IAM > roles > search for eksctl-eksdemo01..... > click on it > attach policy > search by policy name (Amazon_EBS_CSI_Driver)
+
+
+or another way is: go to EKS instance > Description > IAM role > click on role > attach your policy.
+
+3. Install EBS CSI Driver
+
+on client node 
+
+# verify version , it should be 1.14 or later
+$kubectl version --client --short    
+
+#deploy Amazon EBS CSI Dribver
+$kubectl apply -k "GitHub.com/kubernetes-sigs/aws-ebs-csi-driver/deploy/Kubernetes/overlays/stable/?ref=master"
+
+$kubectl get pods -n kube-system   # you will see ebs eci controller and node
+
+############################################
+
+                     👤 External User
+                           |
+                           |  NodeIP:NodePort
+                           v
+                  +----------------------+
+                  |   NodePort Service   |
+                  |  (User Management)  |
+                  +----------------------+
+                              |
+                              | ClusterIP
+                              v
+                +--------------------------------+
+                | User Management Microservice |
+                |        (Pod/Deployment)       |
+                +--------------------------------+
+                              |
+                              | ClusterIP
+                              v
+                  +--------------------------+
+                  |   MySQL Service          |
+                  |      (ClusterIP)         |
+                  +--------------------------+
+                              |
+                              |
+                  +--------------------------+
+                  |     MySQL Pod            |
+                  |  (StatefulSet/Pod)       |
+                  +--------------------------+
+                              |
+                              |
+                  +--------------------------+
+                  |   PersistentVolumeClaim |
+                  +--------------------------+
+                              |
+                              |
+                  +--------------------------+
+                  | PersistentVolume (EBS)  |
+                  +--------------------------+
+
+
+#########################################
+
+Create K8s Manifest for storage class PVC and Configmap. DB Layer
+
+-> provisioner: ens.csi.aws.com       #The provisioner is the component that actually creates the storage for you. When a PersistentVolumeClaim (PVC) is created, Kubernetes looks at the StorageClass, It calls the provisioner.
+-> volumeBindingMode: WaiteForFirstConsumer #Volume is created only after a Pod is scheduled.
+
+
+1. Create Storage.yml
+
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ebs-sc
+
+#spec:
+provisioner: ens.csi.aws.com    
+volumeBindingMode: WaiteForFirstConsumer 
+
+save
+
+
+-> accessmodes: How Pods can access the volume, 
+| Mode                  | Meaning                                  |
+| --------------------- | ---------------------------------------- |
+| `ReadWriteOnce` (RWO) | Mounted read/write by **one node** (EBS) |
+| `ReadOnlyMany` (ROX)  | Read-only by many nodes                  |
+| `ReadWriteMany` (RWX) | Read/write by many nodes (EFS)           |
+
+-> storageClassName:Tells Kubernetes which StorageClass to use
+-> resources : Specifies how much storage you want
+
+2. Create PersistentVolumeClaim.yml
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metatadata:
+   name: ebs-mysql-pv.claim
+spec:
+  accessModes:
+     - ReadWriteOnce
+  storageClassName:ebs-sc     # as per metadata from storage.yml
+  resources:
+    requests:
+      storage: 4Gi
+
+3. create a configemap by name usermanagement-configmap.yml
+
+apiVersion: v1
+kind:ConfigMap
+metadata:
+  name:usermanagement-dbcreation-script
+data:
+  mysql_usermgmt.sql: |-    #script
+     DROP DATABASE IF EXIST usermgmt;
+     CREATE DATABASE usermgmt; 
+
+
+# create all .yml file in folder kube-manifests/
+
+$kubectl apply -f kube-manifests/
+
+$kubectl get sc #storageclass
+$kubectl get pvc #persistence volume claim
+$kubectl get pv  # persistence volume
+
+
+############
+
+create k8s manifest for MySQL deployment ClusterIP service
+
+after above
+4. create mysql-deployment.yml
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  app: mysql
+spec:
+  replicas:1
+  selector:
+    matchLabels
+      app: mysql
+  strategy:
+    type: Recreate
+  template:
+    metadate:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: MySQL:5.6
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: dbpassword11
+           ports:
+             - containerPort: 3306
+               name: MySQL
+           volumeMounts:
+             - name: mysql-persistent-storage  # same as volume name below
+               mountPath: /var/lib/MySQL 
+             - name: usermanagement-dbcreation-script # same as below configmap name
+               mountPath: /docker-entrypoint-initdb.d # it will run the mysql_usermgmt.sql script.
+      volumes:
+        - name: mysql-persistent-storage
+          persistentVolumeClaim:
+            claimName: ebs-mysql-pv-claim    #this is claim name define above
+        - name:  usermanagement-dbcreation-script
+          configMap:
+            name: usermanagement-dbcreation-script # this is the same name as define in configmap. 
+
+save
+
+# create clusterIP.yml service
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: MySQL
+spec:
+  selector:
+    app: mysql
+  ports:
+    - port: 3306
+  clusterIP: None # use Pod IP
+
+#################################
+ Test above by connection
+
+# create MySQL DB my manifest folder with all yml file
+
+$kubectl apply -f kube-manifests/
+
+# list storage Classes
+
+$kubectl get sc
+
+#list PVC
+
+$kubectl get pvc
+
+#list pv
+
+$kubectl get pv
+
+# list pods
+
+$kubectl get pods
+
+# list pods based on label name
+
+$kubectl get pods -l app=MySQL
+
+# connect to MySQL DB
+
+$kubectl run -it --rm --image=MySQL:5.6 --restart=Never mysql-client -- MySQL -h MySQL -pdbpassword11
+mysql> show schemas;
+
+#############################
+
+Deploy user management micro service - Application Layer 
+
+# after succusses of DB creation create usermanagementmicroservic.yml
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+   name: usermgmt-microservice
+   labels:
+     app: usermgmt-restapp
+spec: 
+  replicas: 1
+  selector:
+    matchLabels:
+       app: usermgmt-restapp
+    template:
+      metadata:
+        labels:
+          app: usermgmt-restapp
+      spec:
+        containers:
+          - name: usermgmt-restapp
+            image: stacksimplify/kube-usermanagement-microservice:1.0.0 # as per your container registory store container name 
+            ports:
+              - containerPort: 8095
+            env:
+              - name: DB_HOSTNAME
+                value:"MySQL"
+              - name: DB_PORT
+                value: "3306"
+              - name: DB_NAME
+                value: "usermgmt'
+              - name: DB_USERNAME
+                value: "root"
+              - name: DB_PASSWORD
+                value: "dbpassword11"
+
+Save
+
+# create nodeport usermanagement-service.yml
+
+apiVersion: v1
+kind: Service
+metadate:
+   name: usermgmt-restapp-sevice
+   labels:
+      app: usermgmt-restapp
+#  namespaces:      #to define namespace
+
+spec:
+  type: NodePort
+  selector:     #pods > template > lables
+     app: usermgmt-restapp
+  ports
+    - port: 8095
+      targetPort: 8095
+      nodePort: 31231
+
+###############
+
+test above
+
+# create deployment & Nodeport service
+
+$kubectl apply -f kube-manifests/
+
+$kubectl get pods
+$kubectl logs -f <pod-name>
+$kubectl get sc,pvc,pv
+
+$kubectl get svc
+$kubectl get nodes -o wide  # for public IP 
+
+########################
+
+
+
+
+
+ 
+
+

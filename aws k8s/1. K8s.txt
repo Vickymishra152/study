@@ -1,0 +1,1786 @@
+Master (Control Plane) Components
+
+API Server (kube-apiserver) – Exposes Kubernetes API; central entry point for all cluster commands.
+
+Controller Manager (kube-controller-manager) – Runs controllers to maintain desired state (e.g., replication, endpoints).
+
+Scheduler (kube-scheduler) – Assigns pods to nodes based on resource availability and constraints.
+
+etcd – Distributed key-value store for cluster state and configuration.
+
+Node (Worker) Components
+
+Kubelet – Agent that communicates with the master and ensures containers are running as expected.
+
+Kube-proxy – Handles network routing and load balancing for services on the node.
+
+Container Runtime (e.g., Docker, containerd) – Runs and manages containers on the node.
+
+#############################################
+# Pod Creation 
+
+kind: Pod                              
+apiVersion: v1                     
+metadata:                           
+  name: testpod                  
+spec:                                    
+  containers:                      
+     -name: c00                     
+      image: ubuntu              
+      command: ["/bin/bash", "-c", "while true; do echo Hello-Bhupinder; sleep 5 ; done"]
+  restartPolicy: Never         # Defaults to Always
+
+$kubectl apply -f pod1.yml
+$kubectl logs POD_NAME
+
+#######################################
+
+MULTI CONTAINER POD ENVIRONMENT 
+Kubernetes, usually when the containers are tightly coupled and need to share resources, communication, or lifecycle. This pattern is called a “sidecar container”.
+
+Examples:
+1. Logging/Monitoring Sidecar
+Use case: You have an application container writing logs to a file, but you also need a container that ships those logs to a central system (like ELK, Fluentd, or Prometheus).
+Example:
+app-container → your web app
+fluentd-container → reads logs from the shared volume and pushes to ELK
+2. Proxy/Service Mesh Sidecar
+Use case: Service meshes like Istio or Linkerd inject a proxy container next to your app container.
+Example:
+app-container → microservice
+istio-proxy → sidecar handles all inbound/outbound traffic, telemetry, and security
+This is extremely common in production clusters.
+
+kind: Pod
+apiVersion: v1
+metadata:
+  name: testpod3
+spec:
+  containers:
+    - name: c00
+      image: ubuntu
+      command: ["/bin/bash", "-c", "while true; do echo Technical-Guftgu; sleep 5 ; done"]
+    - name: c01
+      image: ubuntu
+      command: ["/bin/bash", "-c", "while true; do echo Hello-Bhupinder; sleep 5 ; done"]
+
+$kubectl apply -f pod.yml
+$kubectl logs Pod_name -c Container_name
+$kubectl exec POD-NAME -c Container_name --hostname -i
+
+
+*********************************************************************************************************************************
+POD ENVIRONMENT  VARIABLES
+
+
+kind: Pod
+apiVersion: v1
+metadata:
+  name: environments
+spec:
+  containers:
+    - name: c00
+      image: ubuntu
+      command: ["/bin/bash", "-c", "while true; do echo Hello-Bhupinder; sleep 5 ; done"]
+      env:                        # List of environment variables to be used inside the pod
+    - name: MYNAME
+        value: BHUPINDER
+##########################
+
+# create pod.yml with labels
+
+kind: Pod
+apiVersion: v1
+metadata:
+  name: delhipod
+  labels:                                                   
+    env: development
+    class: pods
+spec:
+    containers:
+        -name: c00
+         image: ubuntu
+         command: ["/bin/bash", "-c", "while true; do echo Hello-Bhupinder; sleep 5 ; done"]
+
+# apply pod
+
+$kubectl apply -f pod.yml
+
+#Get pod detail
+
+$kubectl get pods-o wide
+
+# get labels
+
+$kubectl get pods --show-labels
+
+#add label on pod(delhipod)
+
+$kubectl label pods delhipod myname=Vicky
+
+# find pod by label
+
+$kubectl get pods -l env=development
+
+# find pod by label in negative =
+
+$kubectl get pods -l env!=development
+
+# delete pod by label
+
+$kubectl delete pod -l env=development
+
+# find pod with multi label
+
+$kubectl get pods -l 'env in (development, testing)'
+
+$kubectl get pods -l 'env notin (development, testing)'
+
+Remove labels from pods (ask is a label)
+$kubectl label pods labels ask-
+
+####################################
+
+Node Selector : NodeSelector is a key–value label matching rule that restricts a pod to run only on nodes with specific labels.
+
+# add Label to node
+
+$ kubectl get nodes    # see current node name (minikube)
+
+$kubectl label nodes minikube env=dev
+
+# create a pod.yml
+
+kind: Pod
+apiVersion: v1
+metadata:
+  name: nodelabels
+  labels:
+    env: development
+spec:
+    containers:
+        -name: c00
+         image: ubuntu
+         command: ["/bin/bash", "-c", "while true; do echo Hello-Bhupinder; sleep 5 ; done"]
+    nodeSelector:                                         
+       hardware: t2-medium   #mention node label
+
+# find node label on which pod is running
+
+$kubectl describe pod nodelabels
+
+# add label to your node (ip-172-31-34-55)
+
+$kubectl label nodes ip-172-31-34-55 hardware=t2-medium
+
+#############################
+Replication Controller : ReplicationController is a legacy Kubernetes object used to ensure that a specified number of pod replicas are running at all times.
+Uses equality-based selectors only (key=value)
+
+#create rc.yml
+
+kind: ReplicationController               
+apiVersion: v1
+metadata:
+  name: myreplica
+spec:
+  replicas: 2            
+  selector:        
+    myname: Bhupinder Rajput                             
+  template:                
+    metadata:
+      name: testpod6
+      labels:            
+        myname: Bhupinder
+    spec:
+     containers:
+        -name: c00
+         image: ubuntu
+         command: ["/bin/bash", "-c", "while true; do echo Hello-Bhupinder; sleep 5 ; done"]
+
+$ kubectl apply -f rc.yml
+
+
+# see replica 
+
+$kubectl get rc
+
+# see replica description
+
+$kubectl describe rc myreplica
+
+# scale up and scale down replica based on label
+
+$kubectl scale --replicas=8 rc -l myname=vicky
+
+#################################
+
+Replica Set : ReplicaSet is the next-generation replacement for ReplicationController and is used to maintain a stable set of replica pods.
+Supports set-based selectors (more flexible)
+
+# create rc.yml
+
+kind: ReplicaSet                                    
+apiVersion: apps/v1                            
+metadata:
+  name: myrs
+spec:
+  replicas: 2  
+  selector:                  
+    matchExpressions:                             # these must match the labels
+{key: myname, operator: In, values: [Bhupinder, Bupinder, Bhopendra]}
+{key: env, operator: NotIn, values: [production]}
+  template:      
+    metadata:
+      name: testpod7
+      labels:              
+        myname: Bhupinder
+    spec:
+     containers:
+        -name: c00
+         image: ubuntu
+         command: ["/bin/bash", "-c", "while true; do echo Technical-Guftgu; sleep 5 ; done"]
+
+$ kubectl apply -f rs.yml
+
+#sae up and down by single command for replica set name 'nginx-replicaset'
+
+$kubectl scale --replicas=2 rs nginx-replicaset
+######################################
+
+Deployment : A Deployment provides declarative updates for Pods and ReplicaSets, enabling rolling updates, rollbacks, and self-healing.
+Deployment is for stateless applications
+
+Scenario 1: Web Application (Frontend / Backend API)
+       bcz: Pods are stateless, Easy horizontal scaling, Rolling updates without downtime.
+
+Scenario 2: Microservices Architecture
+
+Scenario 3: CI/CD & Blue-Green / Canary Deployments
+
+
+
+# create mydeploy.yml
+
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+   name: mydeployments
+spec:
+   replicas: 2
+   selector:     
+    matchLabels:
+     name: deployment
+   template:
+     metadata:
+       name: testpod
+       labels:
+         name: deployment
+     spec:
+      containers:
+-name: c00
+          image: ubuntu
+          command: ["/bin/bash", "-c", "while true; do echo Technical-Guftgu; sleep 5; done"]
+
+$kubectl apply -f mydeploy.yml
+
+#get deployment detail
+
+$kubectl get deploy
+
+# get more deployment detail
+
+$kubectl describe deploy mydeployments
+
+# scale your replica in deployment 
+
+$kubectl scale --replicas=1 deploy mydeployment 
+
+$kubetcl get rs
+
+#get log for pod1
+
+$kubectl logs -f pod1
+
+# run command in pod
+
+$kubectl exec pod1 -- cat /etc/os-release
+
+# roll out command for deployment
+
+$kubectl rollout status deployment mydeployment 
+
+$kubectl rollout history deployment mydeployment 
+
+$kubectl rollout undo deploy/mydeployments
+
+#create deployment by single cmd
+
+$kubectl create deployment my-first-deployment --image=stacksimplify/kubengginx:1.0.0
+
+
+#expose your deployment
+
+$kubectl expose deployment my-first-deployment --type=NodePort --port=80 --target-port=80 --name=myfirstdeploy-nodeport
+
+# we can update deployment by 2 option 
+1. set image
+2. Edit deployment
+
+1. Set image
+
+#get current correct container name, container name is nginx
+
+$kubectl get deployment my-first-deployment -o yaml  (you can find your container name in 'spec > containers > name')
+
+#update deployment , current container - nginx:v1 and current image name is  nginx:v2
+
+$kubectl set image deployment/DeploymentName ContainerName=ImageName --record=true    # --record=true will save version history
+
+$kubectl set image deployment/my-first-deployment nginx=nginx --record=true
+
+#edit deployment by kubectl edit 
+
+$kubectl edit deployment/my-first-deployment --record=true
+$kubectl rollout status deployment/my-first-deployment
+$kubectl rollout history deployment/my-first-deployment
+
+#Rollback have 2 type in deployment
+1. previous version
+2. specific version
+
+1. specific version roll back
+
+# check rollout history
+
+$kubectl rollout history deployment/my-first-deployment   # you will see rollout version and you will find revision number
+
+# roll back to revision 1
+
+$kubectl rollout history deployment/my-first-deployment --revision=1  # observer image and annotation 
+
+2.  previous version roll back
+
+$kubectl rollout undo deployment/my-first-deployment 
+
+#Pause & Resume deployment : to make multiple changes in deployment
+
+1. check your replica set, deployment history 
+
+$kubectl rollout pause deployment my-fist-deployment   # this will not change any this it your pod , replica set etc till you resume
+
+$kubectl set image deployment/my-first-deployment nginx=nginx --record=true
+$kubectl set resources deployment  my-first-deployment -c=kubenginx --limits=cpu=200m,memory=512Mi  ##change resource of container, but it will not apply
+
+#to apply above change resume deployment
+
+$kubectl rollout resume deployment/my-first-deployment
+
+
+
+
+
+
+
+
+###################################
+StatefulSet is for stateful applications that need stable identity and storage. (databases, message queues)
+bcz : storage persistent per pod, fix name for pod.
+
+#StatefulSet requires a headless service, so Create a Headless Service.
+
+$ vim service.yml
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx
+spec:
+  clusterIP: None     # Headless service
+  selector:
+    app: nginx
+  ports:
+  - port: 80
+
+$kubectl apply -f service.yaml
+
+$vim statefulset.yaml
+
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nginx
+spec:
+  serviceName: "nginx"
+  replicas: 2
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+      - name: nginx
+        image: nginx
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: data
+          mountPath: /usr/share/nginx/html
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 1Gi
+
+$kubectl apply -f statefulset.yaml
+$kubectl get pods
+
+#Check persistent volume
+$kubectl get pvc
+
+#edit data in pod 
+
+$kubectl exec -it nginx-0 -- bash
+
+echo "Hello from nginx-0" > /usr/share/nginx/html/index.html
+exit
+
+#test , nginx-0 auto create and data still there
+
+$kubectl delete pod nginx-0
+$kubectl exec -it nginx-0 -- cat /usr/share/nginx/html/index.html
+
+
+
+
+
+##################################
+HPA (auto-scaling): HPA automatically adjusts the number of pod replicas based on CPU, memory, or custom metrics to handle traffic changes.
+How HPA Works (Easy Flow)
+
+1.Metrics Server collects metrics (CPU/memory)
+2.HPA checks current usage
+3.HPA compares with target value
+4.Kubernetes scales pods up/down
+
+Step 1️⃣ Ensure metrics server is running
+$kubectl top pods
+
+Step 2️⃣ Deployment with resource limits
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: web
+        image: nginx
+        resources:
+          requests:
+            cpu: "100m"
+          limits:
+            cpu: "200m"
+
+
+Step 3️⃣ Create HPA
+
+$kubectl autoscale deployment web-app --cpu-percent=50 --min=2 --max=5
+
+Step 4️⃣ Check HPA
+
+$kubectl get hpa
+
+Step 5 Generate Load (Test Scaling)
+
+$kubectl run -i --tty load-generator --image=busybox /bin/sh
+
+check pods
+
+########################################
+
+API Gateway acts as a front door for applications, routing requests, handling security, and managing traffic to backend services.
+Why API Gateway Is Used (Real World)
+1.One URL for many services
+2.Centralized authentication & authorization
+3.Rate limiting & throttling
+4.Load balancing
+5.Request/response transformation
+6.Monitoring & logging
+
+| Feature        | API Gateway             | Load Balancer |
+| -------------- | ----------------------- | ------------- |
+| Routing        | Advanced (path, header) | Basic         |
+| Authentication | ✅                       | ❌             |
+| Rate limiting  | ✅                       | ❌             |
+| Protocols      | HTTP/HTTPS              | L4/L7         |
+
+Goal
+
+1.Run 2 simple services: web and api
+2.Expose them via Ingress (acts as API Gateway)
+3.Access both services via a single URL
+
+#Enable the ingress addon:
+$minikube addons enable ingress
+
+#check
+$kubectl get pods -n kube-system | grep ingress
+
+#create two deployment 
+
+$vim web-deployment.yml
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: web
+        image: hashicorp/http-echo
+        args:
+        - "-text=Hello from Web"
+        ports:
+        - containerPort: 5678
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+  - port: 80
+    targetPort: 5678
+
+
+$vim api-deployment.yml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+      - name: api
+        image: hashicorp/http-echo
+        args:
+        - "-text=Hello from API"
+        ports:
+        - containerPort: 5678
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector:
+    app: api
+  ports:
+  - port: 80
+    targetPort: 5678
+
+$kubectl apply -f web-deployment.yaml
+$kubectl apply -f api-deployment.yaml
+$kubectl get pods
+$kubectl get svc
+
+#create ingress (API gateway)
+
+$vim ingress.yml
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: my-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+  - host: minikube.local
+    http:
+      paths:
+      - path: /web
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: api
+            port:
+              number: 80
+
+$kubectl apply -f ingress.yaml
+
+#test
+$ minikube ip
+
+# edit in /etc/hosts
+
+<MINIKUBE_IP> minikube.local
+
+#curl http://minikube.local/web
+# Output: Hello from Web
+
+$curl http://minikube.local/api
+# Output: Hello from API
+
+############################################
+
+Kubernetes Networking
+
+-> container to container on same pod will communicate through localhost in container.
+
+# create pod.yml
+
+kind: Pod
+apiVersion: v1
+metadata:
+  name: testpod
+spec:
+  containers:
+     -name: c00
+      image: ubuntu
+      command: ["/bin/bash", "-c", "while true; do echo Hello-Bhupinder; sleep 5 ; done"]
+     -name: c01
+      image: httpd
+      ports:
+        -containerPort: 80
+
+$ kubectl apply -f pod.yml
+
+$kubectl get pods
+
+# log in one of the container in pod.
+
+$kubectl exec testpod -it -c c00 -- /bin/bash
+
+:/# apt update && apt install curl 
+:/# curl localhost:80
+
+# you can see by c00 container I can communicate c01 by local host.
+
+-> Pod to Pod communicate on same worker node through Pod IP.
+   Be default it will not communicate from outside the node.
+
+# create Pod2.yml
+
+kind: Pod
+apiVersion: v1
+metadata:
+  name: testpod1
+spec:
+  containers:
+     -name: c01
+      image: nginx
+      ports:
+        -containerPort: 80
+
+# create Pod3.yml 
+
+kind: Pod
+apiVersion: v1
+metadata:
+  name: testpod2
+spec:
+  containers:
+     -name: c02
+      image: httpd
+      ports:
+        -containerPort: 80
+
+$kubectl apply -f pod2.yml
+$kubectl apply -f pod3.yml
+$kubectl get pods -o wide   # see Ip of pods eg: 172.17.0.3, 172.17.0.4
+$curl 172.17.3:80  and $curl 172.17.4:80
+
+-> A Service in Kubernetes is an object that provides a stable network endpoint to access a set of Pods, even if the Pods change or restart.
+Why Service is needed
+1.Pods are ephemeral (IP changes when recreated)
+2.Services provide:
+3.Stable IP / DNS name
+4.Load balancing across Pods
+5.Service discovery
+2. How does a Service work?
+Service uses labels & selectors to identify Pods
+Kubernetes creates:
+1.A virtual IP (ClusterIP)
+2.A DNS name
+3.Traffic sent to the Service is load balanced to matching Pods
+
+Client → Service → Pod1 / Pod2 / Pod3
+
+Types of Service Objects
+1️⃣ ClusterIP (Default)
+Accessible only inside the cluster
+Used for internal communication
+📌 Example: Backend service accessed by frontend
+2️⃣ NodePort (not recommended for production)
+default pods between 30000–32767
+Exposes Service on a static port on each Node
+3️⃣ LoadBalancer (Used for production external traffic)
+Creates an external load balancer (cloud provider)
+Common in AWS, Azure, GCP
+4️⃣ ExternalName (Used to access external databases or APIs)
+Maps a Service to an external DNS name
+No selector, no Pods
+5. Headless: create several endpoint that are used to produce DNS records each DNS record is bound to a Pod.
+
+ClusterIP Demo
+
+#create deployhttpd.yml
+
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+   name: mydeployments
+spec:
+   replicas: 1
+   selector:      # tells the controller which pods to watch/belong to
+    matchLabels:
+     name: deployment
+   template:
+     metadata:
+       name: testpod1
+       labels:
+         name: deployment
+     spec:
+      containers:
+name: c00
+          image: httpd
+          ports:
+containerPort: 80
+
+$kubectl apply -f deployhttpd.yml
+$kubectl get pods -o wide  # see IP
+
+# create service.yml
+
+kind: Service                             # Defines to create Service type Object
+apiVersion: v1
+metadata:
+  name: demoservice
+spec:
+  ports:
+port: 80                               # Containers port exposed
+      targetPort: 80                     # Pods port
+  selector:
+    name: deployment                    # Apply this service to any pods which has the specific label
+  type: ClusterIP                       # Specifies the service type i.e ClusterIP or NodePort
+
+
+$kubectl apply -f service.yml
+$kubectl get svc    # see IP
+
+#curl by service ip 
+$curl IP:80
+
+NodePort Demo
+
+#create deployhttpd.yml
+
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+   name: mydeployments
+spec:
+   replicas: 1
+   selector:      # tells the controller which pods to watch/belong to
+    matchLabels:
+     name: deployment
+   template:
+     metadata:
+       name: testpod1
+       labels:
+         name: deployment
+     spec:
+      containers:
+name: c00
+          image: httpd
+          ports:
+containerPort: 80
+
+$kubectl apply -f deployhttpd.yml
+$kubectl get pods -o wide  # see IP
+
+# create service
+
+$vim svc.yml
+
+kind: Service                             # Defines to create Service type Object
+apiVersion: v1
+metadata:
+  name: demoservice
+spec:
+  ports:
+port: 80                               # Containers port exposed
+      targetPort: 80                     # Pods port
+  selector:
+    name: deployment                    # Apply this service to any pods which has the specific label
+  type: NodePort                       # Specifies the service type i.e ClusterIP or NodePort
+
+
+$kubectl apply -f svc.yml
+$kubectl get svc    # see IP and Ports
+$kubectl describe svc demoservice
+
+# test to access by Node-IP:nodeport-port
+
+Load Balancer (AWS, Demo)
+
+
+#create deployhttpd.yml
+
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+   name: mydeployments
+spec:
+   replicas: 1
+   selector:      # tells the controller which pods to watch/belong to
+    matchLabels:
+     name: deployment
+   template:
+     metadata:
+       name: testpod1
+       labels:
+         name: deployment
+     spec:
+      containers:
+name: c00
+          image: httpd
+          ports:
+containerPort: 80
+
+$kubectl apply -f deployhttpd.yml
+$kubectl get pods -o wide  # see IP
+
+🧱 Prerequisites
+You should already have:
+✅ AWS account
+✅ Kubernetes cluster on AWS (EKS recommended)
+✅ kubectl configured
+
+# create service-lb.yml
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: httpd-service
+spec:
+  type: LoadBalancer
+  selector:
+    app: httpd
+  ports:
+    - port: 80
+      targetPort: 80
+
+$kubectl apply -f service-lb.yml
+✅ AWS automatically creates: An Elastic Load Balancer (ELB)
+
+
+
+############################################
+
+Volume: A Volume in Kubernetes is a directory accessible to a Pod that persists data beyond the life of individual containers in the Pod.
+
+EmptyDir: share contents between multiple containers on the same pod & not to the host machine. 
+when a pod is removed from a node for any reason, the data in the emptydir is deleted.
+
+# create emptydir.yml
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myvolemptydir
+spec:
+  containers:
+name: c1
+    image: centos
+    command: ["/bin/bash", "-c", "sleep 15000"]
+    volumeMounts:                                    # Mount definition inside the container
+name: xchange
+        mountPath: "/tmp/xchange"          
+name: c2
+    image: centos
+    command: ["/bin/bash", "-c", "sleep 10000"]
+    volumeMounts:
+name: xchange
+        mountPath: "/tmp/data"
+  volumes:                                                   
+name: xchange
+    emptyDir: {}
+
+$kubetcl apply -f emptydir.yml
+$kubectl get pods
+$kubectl exec myvolumeemptydir -c c1 -it -- /bin/bash
+:/# cd /tmp
+:/# ls
+:/# cd xchange/
+:/# echo "hello" >> test.txt
+:/# exit
+
+$kubectl exec myvolemptydir -c c2 -it -- /bin/bash
+:/#   see the mounted volume and data in it
+
+
+Hostpath : access content of a pod/container from host machine.
+
+# create hostpath.yml
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myvolhostpath
+spec:
+  containers:
+image: centos
+    name: testc
+    command: ["/bin/bash", "-c", "sleep 15000"]
+    volumeMounts:
+mountPath: /tmp/hostpath
+      name: testvolume
+  volumes:
+name: testvolume
+    hostPath:
+      path: /tmp/data 
+
+$kubetcl apply -f hostpath.yml
+$kebectl get pods
+$kubectl exec myvolhostpath -- ls /tmp/hostpath
+
+copy the file in path and check
+
+######################################
+
+Persistent Volume: “A Persistent Volume (PV) in Kubernetes is a cluster-level storage resource that can be claimed by Pods via PersistentVolumeClaim (PVC), providing persistent data storage that outlives the lifecycle of individual Pods.”
+
+“Pod → PVC → PV → Actual Storage”
+
+On AWS
+
+# create EBS storage and add to VM
+# create mypv.yml
+
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: myebsvol
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+ReadWriteOnce
+  persistentVolumeReclaimPolicy: Recycle
+  awsElasticBlockStore:
+    volumeID:           # YAHAN APNI EBS VOLUME ID DAALO
+    fsType: ext4
+
+
+$kubectl apply -f mypv.yml
+$kubectl get pv
+
+#create PV claim file , mypvc.yml
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: myebsvolclaim
+spec:
+  accessModes:
+ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+$kubectl apply -f mypvc.yml
+$kubectl get pvc
+
+#create deployment and assign storage to pod, deploypvc.yml.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pvdeploy
+spec:
+  replicas: 1
+  selector:      # tells the controller which pods to watch/belong to
+    matchLabels:
+     app: mypv
+  template:
+    metadata:
+      labels:
+        app: mypv
+    spec:
+      containers:
+name: shell
+        image: centos
+        command: ["bin/bash", "-c", "sleep 10000"]
+        volumeMounts:
+name: mypd
+          mountPath: "/tmp/persistent"
+      volumes:
+name: mypd
+          persistentVolumeClaim:
+            claimName: myebsvolclaim
+
+$kubectl apply -f deploypvc.yml
+$kubectl get deploy
+
+create file in container , delete container . data still be available.
+
+#############################################
+
+PVC - Share storage by NFS
+
+NFS: Exported directory (e.g., /export/data)
+Cluster nodes can reach the storage server.
+
+Step 1: Install NFS client on K8s nodes
+
+# On each Kubernetes node
+$sudo apt-get update
+$sudo apt-get install -y nfs-common
+
+#Create PersistentVolume (PV)
+
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany        # NFS supports multiple nodes
+  nfs:
+    path: /export/data     # NFS export path
+    server: 192.168.1.100  # NFS server IP
+  persistentVolumeReclaimPolicy: Retain
+
+$kubectl apply -f nfs-pv.yaml
+
+Step 3: Create PersistentVolumeClaim (PVC)
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-pvc
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+
+$kubectl apply -f nfs-pvc.yaml
+
+Step 4: Use PVC in a Pod
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-test-pod
+spec:
+  containers:
+  - name: app
+    image: busybox
+    command: ["sleep", "3600"]
+    volumeMounts:
+    - mountPath: /data
+      name: storage
+  volumes:
+  - name: storage
+    persistentVolumeClaim:
+      claimName: nfs-pvc
+
+$kubectl apply -f nfs-test-pod.yaml
+
+✅ Pod now has /data mounted from NFS PV.
+
+#####################################
+
+PV - storage share by iSCSI
+
+Step 1: Install iSCSI initiator on nodes
+
+# On each Kubernetes node
+$sudo apt-get update
+$sudo apt-get install -y open-iscsi
+
+$sudo systemctl enable --now iscsid
+
+Step 2: Create PersistentVolume (PV) for iSCSI
+
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: iscsi-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  iscsi:
+    targetPortal: 192.168.1.150:3260   # iSCSI target IP
+    iqn: iqn.2026-01.com.example:storage
+    lun: 0
+    fsType: ext4
+    readOnly: false
+  persistentVolumeReclaimPolicy: Retain
+
+$kubectl apply -f iscsi-pv.yaml
+
+Step 3: Create PVC
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: iscsi-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+
+$kubectl apply -f iscsi-pvc.yaml
+
+Step 4: Use PVC in a Pod
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: iscsi-test-pod
+spec:
+  containers:
+  - name: app
+    image: busybox
+    command: ["sleep", "3600"]
+    volumeMounts:
+    - mountPath: /data
+      name: storage
+  volumes:
+  - name: storage
+    persistentVolumeClaim:
+      claimName: iscsi-pvc
+
+$kubectl apply -f iscsi-test-pod.yaml
+
+Step 5: Verify
+
+# Check PVs
+$kubectl get pv
+
+# Check PVCs
+$kubectl get pvc
+
+# Describe to see binding
+$kubectl describe pv nfs-pv
+$kubectl describe pvc nfs-pvc
+
+PV should show STATUS: Bound to PVC
+
+PVC should show STATUS: Bound to PV
+
+####################################
+
+Healthcheck/LivenessProbe : A Liveness Probe checks whether a container is alive or stuck.
+
+A Readiness Probe checks whether a container is ready to serve traffic.
+
+“In Kubernetes, a Liveness Probe checks if a container is alive and restarts it if it’s stuck, while a Readiness Probe checks if a container is ready to serve traffic and removes it from Service endpoints if not.”
+
+# create liveness.yml
+
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    test: liveness
+  name: mylivenessprobe
+spec:
+  containers:
+name: liveness
+    image: ubuntu
+    args:
+/bin/sh
+-c
+touch /tmp/healthy; sleep 1000
+    livenessProbe:                                          
+      exec:
+        command:                                         
+cat                
+/tmp/healthy
+      initialDelaySeconds: 5          
+      periodSeconds: 5                                 
+      timeoutSeconds: 30
+
+
+$kubectl apply -f liveness.yml
+$kubectl get pods
+
+
+####################################
+
+Configmap : A ConfigMap is a Kubernetes object used to store non-confidential configuration data in key-value pairs or files, which can then be consumed by Pods.
+
+Separates configuration from container images
+
+Allows dynamic changes to app configuration without rebuilding images
+
+“A ConfigMap in Kubernetes stores non-confidential configuration data as key-value pairs or files, which Pods can consume as environment variables or mounted files to keep configuration separate from container images.”
+
+Access by : environment variable and volume in pod.
+
+$ vim sample.conf
+
+this is configuration file
+
+$kubectl create configmap mymap --from-file-sample.conf
+$kubectl get configmap
+$kubectl describe configmap mymap
+
+$vim deployconfigmap.yml
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myvolconfig
+spec:
+  containers:
+name: c1
+    image: centos
+    command: ["/bin/bash", "-c", "while true; do echo Technical-Guftgu; sleep 5 ; done"]
+    volumeMounts:
+name: testconfigmap
+        mountPath: "/tmp/config"   # the config files will be mounted as ReadOnly by default here
+  volumes:
+name: testconfigmap
+    configMap:
+       name: mymap   # this should match the config map name created in the first step
+       items:
+key: sample.conf
+         path: sample.conf
+
+$kubectl apply -f deployconfigmap.yml
+$kubectl get pods
+$kubectl exec myvolconfig -it -- /bin/bash
+:/# cd /tmp
+:/# ll     # see config
+
+$vim deployenv.yml
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myenvconfig
+spec:
+  containers:
+name: c1
+    image: centos
+    command: ["/bin/bash", "-c", "while true; do echo Technical-Guftgu; sleep 5 ; done"]
+    env:
+name: MYENV         # env name in which value of the key is stored
+      valueFrom:
+        configMapKeyRef:
+          name: mymap      # name of the config created
+          key: sample.conf
+
+
+$kubectl apply -f deployenv.yml
+$kubectl get pods
+$kubectl exec myenvconfig -it --/bin/bash
+:/# env    # see env 
+
+
+#################################################
+
+secrets : A Secret in Kubernetes is an object used to store sensitive information such as passwords, tokens, keys, or certificates.
+
+“A Secret in Kubernetes stores sensitive information like passwords, tokens, or certificates, and can be injected into Pods as environment variables or mounted files, keeping sensitive data out of container images and Pod specs.”
+
+$echo "root" > username.txt; echo "password" > password.txt
+
+$kubectl create secret generic mysecret --from-file=username.txt --from-file=password.txt
+$kubectl get secret
+$kubectl describe secret mysecret
+
+
+$vim deploysecret.yml
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: myvolsecret
+spec:
+  containers:
+name: c1
+    image: centos
+    command: ["/bin/bash", "-c", "while true; do echo Technical-guftgu; sleep 5 ; done"]
+    volumeMounts:
+name: testsecret
+        mountPath: "/tmp/mysecrets"   # the secret files will be mounted as ReadOnly by default here
+  volumes:
+name: testsecret
+    secret:
+       secretName: mysecret  
+
+$kubectl apply -f deploysecret.yml
+$kubectl get pods
+$kubectl exec myvolsecret -it -- /bin/bash
+:/# cd /tmp
+:/# ls
+
+
+
+####################################
+
+Namespace: “A Namespace in Kubernetes is a logical partition within a cluster that isolates resources, manages access, and supports multi-team or multi-environment setups.”
+
+#see all Namespaces
+$kubectl get namespace
+
+#create namespace named dev
+
+$vim devns.yml
+
+apiVersion: v1
+kind: Namespace
+metadata:
+   name: dev
+   labels:
+     name: dev
+
+$kuebctl apply -f devns.yml
+
+# see created namespace
+$kubectl get namespace
+
+#create pod
+
+kind: Pod                              
+apiVersion: v1                     
+metadata:                           
+  name: testpod                  
+spec:                                    
+  containers:                      
+name: c00                     
+      image: ubuntu              
+      command: ["/bin/bash", "-c", "while true; do echo Technical Guftgu; sleep 5 ; done"]
+  restartPolicy: Never 
+
+$kubectl apply -f pod.yml -n dev
+$kubectl get pods -n dev
+
+#make your namespace dev a default namespace
+
+$ kubectl config set-context $(kubectl config current-context) --namespace=dev
+
+#check
+$ kubectl config view | grep namespace:
+
+
+#########################################
+
+Requests and Limits define how much CPU and memory a container is guaranteed and allowed to use.
+What Happens When Limits Are Exceeded?
+1.CPU limit exceeded → container is throttled
+2.Memory limit exceeded → container is killed (OOMKilled)
+
+“In Kubernetes, requests define the minimum guaranteed CPU and memory used for scheduling, while limits define the maximum usage—CPU is throttled and memory causes OOM kill if limits are exceeded.”
+
+#create pod
+$vim podresources.yml
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: resources
+spec:
+  containers:
+name: resource
+    image: centos
+    command: ["/bin/bash", "-c", "while true; do echo Technical-Guftgu; sleep 5 ; done"]
+    resources:                                          
+      requests:
+        memory: "64Mi"
+        cpu: "100m"
+      limits:
+        memory: "128Mi"
+        cpu: "200m"
+
+$kubectl apply -f podresources.yml
+$kubectl get pods
+$kubectl describe pod resources     # see memory and cpu
+
+#############################
+
+resource quota: “A ResourceQuota in Kubernetes restricts the total amount of compute, storage, or object resources that can be consumed within a namespace, preventing resource exhaustion in multi-tenant clusters.”
+
+#create pod resourcequota.yml
+
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+   name: myquota
+spec:
+  hard:
+    limits.cpu: "400m"
+    limits.memory: "400Mi"
+    requests.cpu: "200m"
+    requests.memory: "200Mi"
+
+$kubectl apply -f resourcequota.yml
+
+#create deployment , testpod.yml
+
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: deployments
+spec:
+  replicas: 3
+  selector:      
+    matchLabels:
+     objtype: deployment
+  template:
+    metadata:
+      name: testpod8
+      labels:
+        objtype: deployment
+    spec:
+     containers:
+name: c00
+         image: ubuntu
+         command: ["/bin/bash", "-c", "while true; do echo Technical-Guftgu; sleep 5 ; done"]
+         resources:
+            requests:
+              cpu: "200m"
+
+$kubectl apply -f  testpod.yml
+
+$vim cpudefault.yml
+
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: cpu-limit-range
+spec:
+  limits:
+default:
+      cpu: 1
+    defaultRequest:
+      cpu: 0.5
+    type: Container
+
+$kubectl applu -f cpudefault.yml
+$kubectl apply -f pod.yml
+
+
+######################
+
+How to Migrate Ingress NGINX to Gateway API (FULL Step-by-Step Kubernetes Demo + Zero-Downtime)
+
+https://www.youtube.com/watch?v=hN6eGkFd2ME
+
+
+
+
+
+########################
+Kubernetes Jobs : A Job creates one or more Pods to run a task to completion and ensures the specified number of Pods successfully terminate.
+
+Typical use cases:
+1.Database migrations
+2.Batch processing
+3.One-time scripts
+4.ETL jobs
+5.Backups
+
+# create job.yml
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: testjob
+spec:
+  template:
+    metadata:
+      name: testjob
+    spec:
+      containers:
+name: counter
+        image: centos:7
+        command: ["bin/bash", "-c", "echo Technical-Guftgu; sleep 5"]
+      restartPolicy: Never
+
+#kubectl apply -f job.yml
+#watch kubectl get pods
+
+
+####################
+
+CronJob:A CronJob runs Jobs on a scheduled time, similar to Linux cron.
+
+Common use cases:
+1.Database backups
+2.Log cleanup
+3.Reports generation
+4.Periodic batch tasks
+5.Sync jobs
+
+* * * * *
+| | | | |
+| | | | +--- Day of week (0–6)
+| | | +----- Month (1–12)
+| | | +------- Day of month (1–31)
+| | +--------- Hour (0–23)
+| +----------- Minute (0–59)
+
+
+Key CronJob Fields:-
+1.schedule: Defines when the job runs.
+2.jobTemplate: Template used to create Jobs.
+3.concurrencyPolicy: Controls overlapping Jobs:
+     a.concurrencyPolicy: Allow   # default
+     b.concurrencyPolicy: Forbid  # skip if previous job still running
+     c.concurrencyPolicy: Replace # kill old job, start new
+
+
+# Create Cronjob.yml
+
+apiVersion: batch/v1beta1
+kind: CronJob
+metadata:
+ name: bhupi
+spec:
+ schedule: "* * * * *"
+ jobTemplate:
+   spec:
+     template:
+       spec:
+         containers:
+image: ubuntu
+           name: bhupi
+           command: ["/bin/bash", "-c", "echo Technical-Guftgu; sleep 5"]
+         restartPolicy: Never
+
+
+#kubectl apply -f Cronjob.yml
+#watch kubectl get pods
+
+#################################
+
+An Init Container is a special container that runs before the main application containers in a Pod.
+
+Why Use Init Containers?
+Init containers are used for setup and dependency checks:
+1.Wait for a database or service
+2.Run DB migrations
+3.Download configuration or secrets
+4.Set file permissions
+5.Pre-populate shared volumes
+
+#Create init container
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: init-example
+spec:
+  volumes:
+  - name: shared-data
+    emptyDir: {}
+  initContainers:
+  - name: init-check-db
+    image: busybox
+    command:
+      - sh
+      - -c
+      - |
+        until nc -z db-service 5432; do
+          echo "Waiting for DB..."
+          sleep 5
+        done
+  containers:
+  - name: app
+    image: nginx
+    volumeMounts:
+    - name: shared-data
+      mountPath: /usr/share/nginx/html
+
+
+#kubectl apply -f init.yml
+#kubectl logs -f pd/initcontainer
+
+#######################
+
+The Pod lifecycle describes the states a Pod goes through from creation to termination, including container startup, probes, restarts, and deletion.
+
+Pending → Running → Succeeded / Failed → Terminated
+
+Pending State
+
+“Pending means the Pod is accepted by Kubernetes but not yet running, usually due to scheduling or image pulling.”
+
+Running State
+
+“Running indicates the Pod is bound to a node and at least one container is running.”
+
+Succeeded State
+
+“A Pod is Succeeded when all containers exit successfully with exit code zero.”
+
+Failed State
+
+“A Pod is Failed when one or more containers terminate with a non-zero exit code.”
+
+Unknown State
+
+“Unknown means the Pod state cannot be determined due to node communication issues.”
+
+####################################
+
+“Helm is the package manager for Kubernetes that simplifies deploying and managing applications using charts.”
+
+
+
+################################
+
+EXTERNAL-IP is <none> in Minikube – because your node is local and not exposed to the internet.
+
+
+If you want to expose services to your host machine or external clients, you usually use:
+
+$minikube service <service-name>
+This opens the service in your browser or gives a URL with the local IP and port.
+
+$minikube tunnel
+This allows you to get LoadBalancer-type services locally.
+
+$kubectl get nodes -o wide    #in Minikube is mostly informative; don’t expect cloud-like EXTERNAL-IP addresses.
+
+#expose my pod to nodeport
+
+$ kubectl expose pod my-first-pod --type=NodePort --port=80 --name=my-first-service
+
+#expose Replica set and test on browser
+
+$kubectl expose rs my-RS-name --type=NodePort --port=80 --target-port=8080 --name=my-rs-service 
+
+
+############################
+kubectl apply -f  VS kubectl replace -f
+
+| Feature                    | apply | replace  |
+| -------------------------- | ----- | -------- |
+| Creates if missing         | ✅     | ❌        |
+| Partial updates            | ✅     | ❌        |
+| Removes unspecified fields | ❌     | ✅        |
+| Safe for production        | ✅     | ⚠️       |
+| Causes downtime            | Rare  | Possible |
+
+
+apply → “Update what changed”
+
+replace → “Throw it away and recreate exactly like this”
+
+
+####################################
+
+Kubernetes Services:
+
+1.clusterIP: used for communication between application inside k8s cluster
+2.NodePort: used for access application outside of k8s cluster using worker Node Port.
+3.Loadbalancer: Primarily for cloud provider to integrate with their LB service.
+4.Ingress: is an advanced LB which provides Context path based routing, SSL, SSL Redirect, etc.
+5.externalName: to access externally hosted apps in k8s cluster (example access AWS RDS Database endpoint by app present inside k8s cluster)
+
+####################
+
+Project : create backend pod and connect it to front end in k8s, to access by user deploy Nodepod
+
+1. Backend pod
+
+$ kubectl create deployment my-backend-rest-app --image=nginx
+$ kubectl expose deploy my-backend-rest-app --port=8080 --target-port=8080 --name=my-backend-service # no need to mention --target-port in clusterIP
+
+2. front end pod
+
+#create your rev proxy (nginx) image and mention proxy_pass http://my-backend-service:8080; in config file for same namespace.
+#i am using prebuild for above
+
+$kubectl create deployment my-frontend-nginx-app --image=stacksimplify/kube-frontend-nginx:1.0.0
+
+
+3. Expose on nodeport
+
+
+$kubectl expose deployment my-frontend-nginx-app --type=NodePort --port=80 --target-port=80 --name=my-frontend-service
+
+$kubectl get svc  # see service 
+
+$kubectl get node -o wide   #get node public IP 
+
+browse : node-ip:container-Port
+
+for minikube
+
+$ minikube service <service_name>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
